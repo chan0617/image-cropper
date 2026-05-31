@@ -1,0 +1,840 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>이미지 재단기</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      background: #1a1a1a; color: #d4d4d4;
+      font-family: 'Segoe UI', Tahoma, sans-serif;
+      height: 100vh; display: flex; flex-direction: column;
+      overflow: hidden; user-select: none;
+    }
+
+    header {
+      background: #2b2b2b; border-bottom: 1px solid #3d3d3d;
+      padding: 0 16px; display: flex; align-items: center;
+      gap: 12px; flex-shrink: 0; height: 48px;
+    }
+    header h1 { font-size: 15px; font-weight: 700; color: #fff; }
+    .toolbar { display: flex; gap: 7px; margin-left: auto; align-items: center; }
+    .btn {
+      padding: 5px 13px; border: 1px solid transparent;
+      border-radius: 4px; cursor: pointer; font-size: 12px;
+      font-weight: 500; transition: background 0.15s; white-space: nowrap;
+    }
+    .btn:disabled { opacity: 0.35; cursor: not-allowed; }
+    .btn-secondary { background: #3a3a3a; color: #ccc; border-color: #555; }
+    .btn-secondary:not(:disabled):hover { background: #4a4a4a; }
+    .btn-primary { background: #0e7fd4; color: #fff; }
+    .btn-primary:not(:disabled):hover { background: #1a94ef; }
+    .btn-success { background: #1a7a1a; color: #fff; }
+    .btn-success:not(:disabled):hover { background: #239023; }
+
+    .main { display: flex; flex: 1; overflow: hidden; }
+
+    /* Upload */
+    #uploadArea {
+      flex: 1; display: flex; align-items: center; justify-content: center;
+    }
+    .drop-zone {
+      border: 2px dashed #444; border-radius: 16px;
+      padding: 60px 90px; text-align: center;
+      transition: border-color 0.2s, background 0.2s;
+      display: flex; flex-direction: column; align-items: center; gap: 12px;
+      cursor: pointer;
+    }
+    .drop-zone.dragover,
+    .drop-zone:hover { border-color: #0e7fd4; background: rgba(14,127,212,0.06); }
+    .upload-icon { color: #555; }
+    .upload-title { font-size: 17px; color: #888; font-weight: 500; }
+    .upload-sub   { font-size: 12px; color: #555; }
+    .upload-pick-btn {
+      background: #0e7fd4; color: #fff; border: none;
+      padding: 9px 22px; border-radius: 6px; font-size: 13px;
+      font-weight: 600; cursor: pointer; margin-top: 4px;
+    }
+    .upload-pick-btn:hover { background: #1a94ef; }
+
+    /* Editor */
+    #editor { display: none; flex: 1; overflow: hidden; }
+    .editor-body { display: flex; height: 100%; overflow: hidden; }
+
+    /* Image List */
+    .img-list-panel {
+      width: 158px; background: #1e1e1e; border-right: 1px solid #2e2e2e;
+      display: flex; flex-direction: column; flex-shrink: 0; overflow: hidden;
+    }
+    .list-header {
+      padding: 8px 10px 7px; font-size: 10px; text-transform: uppercase;
+      letter-spacing: 0.8px; color: #555; font-weight: 700;
+      border-bottom: 1px solid #2a2a2a; flex-shrink: 0;
+    }
+    .img-list-scroll {
+      flex: 1; overflow-y: auto; padding: 6px;
+      display: flex; flex-direction: column; gap: 5px;
+    }
+    .img-list-scroll::-webkit-scrollbar { width: 4px; }
+    .img-list-scroll::-webkit-scrollbar-thumb { background: #333; border-radius: 2px; }
+    .img-item {
+      border: 2px solid #2a2a2a; border-radius: 6px; cursor: pointer;
+      background: #252525; transition: border-color 0.15s;
+      overflow: hidden; position: relative;
+    }
+    .img-item:hover { border-color: #444; }
+    .img-item.active { border-color: #0e7fd4; }
+    .img-item-thumb { width: 100%; height: 80px; object-fit: cover; display: block; background: #1a1a1a; }
+    .img-item-info { padding: 4px 6px; }
+    .item-name { font-size: 10px; color: #888; display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .item-dim  { font-size: 9px; color: #555; display: block; }
+    .item-num {
+      position: absolute; top: 3px; left: 3px;
+      background: rgba(0,0,0,0.65); color: #ccc;
+      border-radius: 3px; font-size: 9px; font-weight: 700; padding: 1px 4px;
+    }
+    .item-del {
+      position: absolute; top: 3px; right: 3px;
+      background: rgba(0,0,0,0.7); color: #aaa; border: none;
+      border-radius: 50%; width: 18px; height: 18px; font-size: 13px;
+      cursor: pointer; display: none; align-items: center; justify-content: center;
+      line-height: 1; padding: 0;
+    }
+    .img-item:hover .item-del { display: flex; }
+    .item-del:hover { background: #c0392b; color: #fff; }
+    .add-more-label {
+      margin: 5px 6px 6px; padding: 7px; background: transparent;
+      border: 1px dashed #333; border-radius: 5px; color: #555;
+      cursor: pointer; font-size: 11px; text-align: center;
+      transition: all 0.15s; flex-shrink: 0; display: block;
+    }
+    .add-more-label:hover { border-color: #0e7fd4; color: #0e7fd4; background: rgba(14,127,212,0.05); }
+
+    /* Canvas */
+    .canvas-wrap {
+      flex: 1; display: flex; align-items: center; justify-content: center;
+      background: repeating-conic-gradient(#222 0% 25%, #1a1a1a 0% 50%) 0 0 / 20px 20px;
+      overflow: hidden; position: relative;
+    }
+    #mainCanvas { display: block; cursor: crosshair; }
+    .drop-add-overlay {
+      position: absolute; inset: 0;
+      background: rgba(14,127,212,0.12); border: 3px dashed #0e7fd4;
+      display: none; align-items: center; justify-content: center;
+      font-size: 15px; color: #0e7fd4; font-weight: 600;
+      pointer-events: none; z-index: 10;
+    }
+    .drop-add-overlay.show { display: flex; }
+
+    /* Sidebar */
+    .sidebar {
+      width: 218px; background: #222; border-left: 1px solid #2e2e2e;
+      display: flex; flex-direction: column; overflow-y: auto; flex-shrink: 0;
+    }
+    .sidebar::-webkit-scrollbar { width: 4px; }
+    .sidebar::-webkit-scrollbar-thumb { background: #333; border-radius: 2px; }
+    .panel { border-bottom: 1px solid #2a2a2a; padding: 11px 12px; }
+    .panel-title {
+      font-size: 10px; font-weight: 700; text-transform: uppercase;
+      letter-spacing: 0.9px; color: #555; margin-bottom: 9px;
+    }
+    .orig-info { font-size: 11px; color: #555; word-break: break-all; }
+
+    /* Auto-trim panel */
+    .trim-desc {
+      font-size: 11px; color: #666; line-height: 1.5; margin-bottom: 10px;
+    }
+    .slider-row {
+      display: flex; align-items: center; gap: 7px; margin-bottom: 10px;
+    }
+    .slider-row label { font-size: 11px; color: #777; white-space: nowrap; }
+    .slider-row input[type="range"] {
+      flex: 1; accent-color: #0e7fd4; cursor: pointer;
+      height: 4px;
+    }
+    .slider-val { font-size: 11px; color: #aaa; width: 22px; text-align: right; flex-shrink: 0; }
+    .btn-trim {
+      width: 100%; padding: 9px; margin-bottom: 5px;
+      background: #1a4a70; color: #7ec8f0; border: 1px solid #2a6a9a;
+      border-radius: 5px; cursor: pointer; font-size: 12px; font-weight: 600;
+      transition: background 0.15s; display: flex; align-items: center; justify-content: center; gap: 6px;
+    }
+    .btn-trim:hover { background: #1e5a88; }
+    .btn-trim.all { background: #1a3a20; color: #7ec87e; border-color: #2a6a2a; margin-bottom: 0; }
+    .btn-trim.all:hover { background: #1e4a24; }
+    .trim-msg {
+      font-size: 10px; color: #666; text-align: center; margin-top: 6px; min-height: 14px;
+    }
+    .trim-msg.ok  { color: #5dab5d; }
+    .trim-msg.err { color: #c0392b; }
+
+    /* Manual crop panel */
+    .field-row { display: flex; align-items: center; gap: 5px; margin-bottom: 6px; }
+    .field-row label { font-size: 11px; color: #666; width: 14px; flex-shrink: 0; }
+    .field-row input[type="number"] {
+      flex: 1; min-width: 0; background: #191919; border: 1px solid #383838;
+      border-radius: 3px; color: #d0d0d0; padding: 4px 6px; font-size: 12px;
+    }
+    .field-row input[type="number"]:focus { outline: none; border-color: #0e7fd4; }
+    .field-row .unit { font-size: 10px; color: #444; flex-shrink: 0; }
+    .check-row { display: flex; align-items: center; gap: 7px; margin: 5px 0; }
+    .check-row input { cursor: pointer; accent-color: #0e7fd4; }
+    .check-row label { font-size: 12px; color: #999; cursor: pointer; }
+    .ratio-row { display: flex; align-items: center; gap: 5px; margin-top: 5px; }
+    .ratio-row input[type="number"] {
+      background: #191919; border: 1px solid #383838; border-radius: 3px;
+      color: #d0d0d0; padding: 3px 5px; font-size: 12px; width: 38px;
+    }
+    .ratio-row span { font-size: 12px; color: #555; }
+    .btn-full { width: 100%; padding: 7px; margin-top: 4px; }
+
+    #previewCanvas {
+      width: 100%; display: block; border: 1px solid #2e2e2e; border-radius: 4px;
+      background: repeating-conic-gradient(#2c2c2c 0% 25%, #242424 0% 50%) 0 0 / 12px 12px;
+      min-height: 40px;
+    }
+    .preview-info { font-size: 10px; color: #444; text-align: center; margin-top: 4px; }
+
+    /* Modal */
+    #resultModal {
+      display: none; position: fixed; inset: 0;
+      background: rgba(0,0,0,0.8); z-index: 200;
+      align-items: center; justify-content: center;
+    }
+    #resultModal.show { display: flex; }
+    .modal-box {
+      background: #282828; border: 1px solid #444; border-radius: 10px;
+      padding: 20px; display: flex; flex-direction: column; gap: 14px;
+      max-width: 85vw; max-height: 88vh;
+    }
+    .modal-box h2 { font-size: 14px; color: #fff; font-weight: 600; }
+    .modal-img-wrap {
+      overflow: auto; display: flex; align-items: center; justify-content: center;
+      background: repeating-conic-gradient(#333 0% 25%, #2a2a2a 0% 50%) 0 0 / 16px 16px;
+      border-radius: 6px; flex: 1; min-height: 80px;
+    }
+    #resultCanvas { display: block; max-width: 75vw; max-height: 60vh; }
+    .modal-footer { display: flex; gap: 8px; justify-content: flex-end; align-items: center; }
+    .modal-size { font-size: 11px; color: #555; margin-right: auto; }
+  </style>
+</head>
+<body>
+
+<header>
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#0e7fd4" stroke-width="2.2" stroke-linecap="round">
+    <path d="M6 2v14a2 2 0 002 2h14"/><path d="M18 22V8a2 2 0 00-2-2H2"/>
+  </svg>
+  <h1>이미지 재단기</h1>
+  <div class="toolbar" id="toolbar" style="display:none">
+    <button class="btn btn-primary"  id="cropApplyBtn">재단 확인</button>
+    <button class="btn btn-success"  id="dlAllBtn" disabled>다운로드</button>
+  </div>
+</header>
+
+<div class="main">
+
+  <!-- Upload -->
+  <div id="uploadArea">
+    <div class="drop-zone" id="dropZone">
+      <svg class="upload-icon" width="56" height="56" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round">
+        <rect x="3" y="3" width="18" height="18" rx="3"/>
+        <circle cx="8.5" cy="8.5" r="1.5"/>
+        <polyline points="21 15 16 10 5 21"/>
+      </svg>
+      <p class="upload-title">이미지를 여기에 끌어다 놓으세요</p>
+      <p class="upload-sub">여러 장 동시 업로드 가능 &nbsp;·&nbsp; PNG JPG WEBP GIF BMP</p>
+      <button class="upload-pick-btn" id="uploadPickBtn">파일 선택</button>
+    </div>
+    <input type="file" id="fileInput" accept="image/*" multiple style="display:none">
+  </div>
+
+  <!-- Editor -->
+  <div id="editor">
+    <div class="editor-body">
+
+      <!-- Left: image list -->
+      <div class="img-list-panel">
+        <div class="list-header">이미지 <span id="listCount">0</span>장</div>
+        <div class="img-list-scroll" id="imgList"></div>
+        <label class="add-more-label" for="addMoreInput">+ 이미지 추가</label>
+        <input type="file" id="addMoreInput" accept="image/*" multiple style="display:none">
+      </div>
+
+      <!-- Canvas -->
+      <div class="canvas-wrap" id="canvasWrap">
+        <canvas id="mainCanvas"></canvas>
+        <div class="drop-add-overlay" id="dropAddOverlay">이미지를 놓아서 추가</div>
+      </div>
+
+      <!-- Sidebar -->
+      <div class="sidebar">
+
+        <div class="panel">
+          <div class="panel-title">원본 정보</div>
+          <div class="orig-info" id="origInfo">–</div>
+        </div>
+
+        <!-- Auto trim -->
+        <div class="panel">
+          <div class="panel-title">자동 객체 재단</div>
+          <p class="trim-desc">배경을 분석해 물체 영역을 자동으로 감지하고 재단합니다.</p>
+          <div class="slider-row">
+            <label>허용값</label>
+            <input type="range" id="tolSlider" min="5" max="80" value="30">
+            <span class="slider-val" id="tolVal">30</span>
+          </div>
+          <button class="btn-trim" id="trimOneBtn">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 2v14a2 2 0 002 2h14"/><path d="M18 22V8a2 2 0 00-2-2H2"/></svg>
+            이 이미지 자동 재단
+          </button>
+          <button class="btn-trim all" id="trimAllBtn">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M6 2v14a2 2 0 002 2h14"/><path d="M18 22V8a2 2 0 00-2-2H2"/></svg>
+            전체 이미지 자동 재단
+          </button>
+          <div class="trim-msg" id="trimMsg"></div>
+        </div>
+
+        <!-- Manual crop -->
+        <div class="panel">
+          <div class="panel-title">수동 조정 (px)</div>
+          <div class="field-row"><label>X</label><input type="number" id="inX" min="0"><span class="unit">px</span></div>
+          <div class="field-row"><label>Y</label><input type="number" id="inY" min="0"><span class="unit">px</span></div>
+          <div class="field-row"><label>W</label><input type="number" id="inW" min="1"><span class="unit">px</span></div>
+          <div class="field-row"><label>H</label><input type="number" id="inH" min="1"><span class="unit">px</span></div>
+          <div class="check-row">
+            <input type="checkbox" id="chkLock">
+            <label for="chkLock">비율 고정</label>
+          </div>
+          <div class="ratio-row" id="ratioRow" style="display:none">
+            <input type="number" id="inRW" min="1" value="1">
+            <span>:</span>
+            <input type="number" id="inRH" min="1" value="1">
+            <button class="btn btn-secondary" id="applyRatioBtn" style="padding:3px 8px;font-size:11px">적용</button>
+          </div>
+          <button class="btn btn-secondary btn-full" id="selectAllBtn">전체 선택</button>
+          <button class="btn btn-secondary btn-full" id="resetCropBtn">초기화</button>
+        </div>
+
+        <!-- Preview -->
+        <div class="panel">
+          <div class="panel-title">미리보기</div>
+          <canvas id="previewCanvas"></canvas>
+          <p class="preview-info" id="previewInfo">–</p>
+        </div>
+
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Result Modal -->
+<div id="resultModal">
+  <div class="modal-box">
+    <h2>재단 결과</h2>
+    <div class="modal-img-wrap"><canvas id="resultCanvas"></canvas></div>
+    <div class="modal-footer">
+      <span class="modal-size" id="resultSize"></span>
+      <button class="btn btn-secondary" id="closeModalBtn">닫기</button>
+      <button class="btn btn-success"   id="dlSingleBtn">이 이미지 저장</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── State ──
+let items     = [];
+let activeIdx = -1;
+let img       = null;
+let imgX=0, imgY=0, imgW=0, imgH=0, scale=1;
+let crop      = { x:0, y:0, w:0, h:0 };
+
+let dragging=false, dragAction=null;
+let dragMouse0={x:0,y:0}, dragCrop0={x:0,y:0,w:0,h:0};
+let lockAspect=false, aspectRatio=1;
+
+const HS=7, MIN=8;
+
+// ── DOM ──
+const uploadArea    = document.getElementById('uploadArea');
+const dropZone      = document.getElementById('dropZone');
+const fileInput     = document.getElementById('fileInput');
+const uploadPickBtn = document.getElementById('uploadPickBtn');
+const editor        = document.getElementById('editor');
+const toolbar       = document.getElementById('toolbar');
+const dlAllBtn      = document.getElementById('dlAllBtn');
+const imgList       = document.getElementById('imgList');
+const listCount     = document.getElementById('listCount');
+const addMoreInput  = document.getElementById('addMoreInput');
+const canvasWrap    = document.getElementById('canvasWrap');
+const mainCanvas    = document.getElementById('mainCanvas');
+const ctx           = mainCanvas.getContext('2d');
+const previewCanvas = document.getElementById('previewCanvas');
+const pCtx          = previewCanvas.getContext('2d');
+const resultCanvas  = document.getElementById('resultCanvas');
+const rCtx          = resultCanvas.getContext('2d');
+const dropAddOverlay= document.getElementById('dropAddOverlay');
+const origInfo      = document.getElementById('origInfo');
+const inX=document.getElementById('inX'), inY=document.getElementById('inY');
+const inW=document.getElementById('inW'), inH=document.getElementById('inH');
+const chkLock       = document.getElementById('chkLock');
+const ratioRow      = document.getElementById('ratioRow');
+const inRW=document.getElementById('inRW'), inRH=document.getElementById('inRH');
+const applyRatioBtn = document.getElementById('applyRatioBtn');
+const previewInfo   = document.getElementById('previewInfo');
+const selectAllBtn  = document.getElementById('selectAllBtn');
+const resetCropBtn  = document.getElementById('resetCropBtn');
+const cropApplyBtn  = document.getElementById('cropApplyBtn');
+const resultModal   = document.getElementById('resultModal');
+const resultSize    = document.getElementById('resultSize');
+const closeModalBtn = document.getElementById('closeModalBtn');
+const dlSingleBtn   = document.getElementById('dlSingleBtn');
+const tolSlider     = document.getElementById('tolSlider');
+const tolVal        = document.getElementById('tolVal');
+const trimOneBtn    = document.getElementById('trimOneBtn');
+const trimAllBtn    = document.getElementById('trimAllBtn');
+const trimMsg       = document.getElementById('trimMsg');
+
+// ── Upload ──
+uploadPickBtn.addEventListener('click', e=>{ e.stopPropagation(); fileInput.click(); });
+dropZone.addEventListener('click', ()=>fileInput.click());
+fileInput.addEventListener('change', ()=>{ if (fileInput.files.length) loadFiles([...fileInput.files]); });
+addMoreInput.addEventListener('change', ()=>{ if (addMoreInput.files.length) loadFiles([...addMoreInput.files]); });
+
+dropZone.addEventListener('dragover', e=>{ e.preventDefault(); dropZone.classList.add('dragover'); });
+dropZone.addEventListener('dragleave', e=>{ if (!dropZone.contains(e.relatedTarget)) dropZone.classList.remove('dragover'); });
+dropZone.addEventListener('drop', e=>{
+  e.preventDefault(); dropZone.classList.remove('dragover');
+  const f=[...e.dataTransfer.files].filter(f=>f.type.startsWith('image/'));
+  if (f.length) loadFiles(f);
+});
+canvasWrap.addEventListener('dragover', e=>{ e.preventDefault(); dropAddOverlay.classList.add('show'); });
+canvasWrap.addEventListener('dragleave', e=>{ if (!canvasWrap.contains(e.relatedTarget)) dropAddOverlay.classList.remove('show'); });
+canvasWrap.addEventListener('drop', e=>{
+  e.preventDefault(); dropAddOverlay.classList.remove('show');
+  const f=[...e.dataTransfer.files].filter(f=>f.type.startsWith('image/'));
+  if (f.length) loadFiles(f);
+});
+
+// ── Load files ──
+async function loadFiles(files) {
+  const loaded=(await Promise.all(files.map(loadOne))).filter(Boolean);
+  if (!loaded.length) return;
+  const firstNew=items.length;
+  items.push(...loaded);
+  if (editor.style.display==='none'||!img) {
+    uploadArea.style.display='none'; editor.style.display='flex'; toolbar.style.display='flex';
+  }
+  renderList(); updateDlBtn();
+  switchToImage(activeIdx<0?0:firstNew);
+}
+
+function loadOne(file) {
+  return new Promise(resolve=>{
+    const url=URL.createObjectURL(file);
+    const image=new Image();
+    image.onload=()=>{
+      const tc=document.createElement('canvas'); tc.width=146; tc.height=80;
+      const tctx=tc.getContext('2d');
+      tctx.fillStyle='#1a1a1a'; tctx.fillRect(0,0,146,80);
+      const s=Math.min(146/image.naturalWidth,80/image.naturalHeight);
+      tctx.drawImage(image,(146-image.naturalWidth*s)/2,(80-image.naturalHeight*s)/2,image.naturalWidth*s,image.naturalHeight*s);
+      URL.revokeObjectURL(url);
+      resolve({img:image,name:file.name,thumbSrc:tc.toDataURL('image/jpeg',0.75),
+               crop:{x:0,y:0,w:image.naturalWidth,h:image.naturalHeight}});
+    };
+    image.onerror=()=>{ URL.revokeObjectURL(url); resolve(null); };
+    image.src=url;
+  });
+}
+
+// ── List ──
+function renderList() {
+  imgList.innerHTML='';
+  items.forEach((item,i)=>{
+    const div=document.createElement('div');
+    div.className='img-item'+(i===activeIdx?' active':'');
+    div.innerHTML=`<img class="img-item-thumb" src="${item.thumbSrc}" alt="">
+      <span class="item-num">${i+1}</span>
+      <button class="item-del">×</button>
+      <div class="img-item-info">
+        <span class="item-name">${item.name}</span>
+        <span class="item-dim">${Math.round(item.crop.w)} × ${Math.round(item.crop.h)}</span>
+      </div>`;
+    div.addEventListener('click',e=>{ if(!e.target.classList.contains('item-del')) switchToImage(i); });
+    div.querySelector('.item-del').addEventListener('click',e=>{ e.stopPropagation(); removeImage(i); });
+    imgList.appendChild(div);
+  });
+  listCount.textContent=items.length;
+}
+
+function removeImage(idx) {
+  if (activeIdx>=0&&activeIdx<items.length) items[activeIdx].crop={...crop};
+  items.splice(idx,1);
+  if (!items.length) {
+    activeIdx=-1; img=null;
+    uploadArea.style.display='flex'; editor.style.display='none'; toolbar.style.display='none';
+    fileInput.value='';
+  } else {
+    const next=clamp(activeIdx>idx?activeIdx-1:activeIdx,0,items.length-1);
+    activeIdx=-1; switchToImage(next);
+  }
+  renderList(); updateDlBtn();
+}
+
+function switchToImage(idx) {
+  if (activeIdx>=0&&activeIdx<items.length) items[activeIdx].crop={...crop};
+  activeIdx=idx; const item=items[idx];
+  img=item.img; crop={...item.crop};
+  fitCanvas(); syncInputs(); render(); updatePreview(); renderList();
+  origInfo.textContent=`${img.naturalWidth} × ${img.naturalHeight} px`;
+  trimMsg.textContent=''; trimMsg.className='trim-msg';
+}
+
+function fitCanvas() {
+  const cw=canvasWrap.clientWidth, ch=canvasWrap.clientHeight;
+  mainCanvas.width=cw; mainCanvas.height=ch;
+  const pad=40;
+  scale=Math.min((cw-pad*2)/img.naturalWidth,(ch-pad*2)/img.naturalHeight,2);
+  imgW=img.naturalWidth*scale; imgH=img.naturalHeight*scale;
+  imgX=(cw-imgW)/2; imgY=(ch-imgH)/2;
+}
+
+// ── Auto trim ──
+tolSlider.addEventListener('input', ()=>{ tolVal.textContent=tolSlider.value; });
+
+trimOneBtn.addEventListener('click', ()=>{
+  const r=computeTrim(img, +tolSlider.value);
+  if (r) {
+    crop=r; autosave(); syncInputs(); render(); updatePreview(); renderList();
+    showTrimMsg('ok','재단 영역이 설정되었습니다.');
+  } else {
+    showTrimMsg('err','물체를 감지하지 못했습니다. 허용값을 높여보세요.');
+  }
+});
+
+trimAllBtn.addEventListener('click', ()=>{
+  if (activeIdx>=0) items[activeIdx].crop={...crop};
+  let count=0;
+  items.forEach(item=>{
+    const r=computeTrim(item.img, +tolSlider.value);
+    if (r) { item.crop=r; count++; }
+  });
+  if (activeIdx>=0) { crop={...items[activeIdx].crop}; syncInputs(); render(); updatePreview(); }
+  renderList();
+  showTrimMsg(count>0?'ok':'err', count>0?`${count}장 재단 완료.`:'감지 실패. 허용값을 높여보세요.');
+});
+
+function showTrimMsg(type, msg) {
+  trimMsg.className='trim-msg '+type;
+  trimMsg.textContent=msg;
+}
+
+/**
+ * 이미지 픽셀을 분석해 물체의 bounding box를 반환.
+ * 1) 알파 채널이 있으면 투명 영역을 배경으로 처리.
+ * 2) 불투명 이미지는 가장자리 픽셀 평균색을 배경으로 판단.
+ */
+function computeTrim(imgEl, tolerance) {
+  // 최대 900px로 축소해 분석 (속도 최적화)
+  const MAX=900;
+  const rw=imgEl.naturalWidth, rh=imgEl.naturalHeight;
+  const s=Math.min(MAX/rw, MAX/rh, 1);
+  const aw=Math.max(1,Math.round(rw*s)), ah=Math.max(1,Math.round(rh*s));
+
+  const tc=document.createElement('canvas'); tc.width=aw; tc.height=ah;
+  const tctx=tc.getContext('2d',{willReadFrequently:true});
+  tctx.drawImage(imgEl,0,0,aw,ah);
+  const d=tctx.getImageData(0,0,aw,ah).data;
+
+  // 알파 존재 여부 체크
+  let hasAlpha=false;
+  for (let i=3; i<d.length; i+=4*50) { if(d[i]<240){hasAlpha=true;break;} }
+
+  let minX=aw, minY=ah, maxX=-1, maxY=-1;
+
+  if (hasAlpha) {
+    // 투명 픽셀 = 배경
+    for (let y=0;y<ah;y++) for (let x=0;x<aw;x++) {
+      if (d[(y*aw+x)*4+3]>20) {
+        if(x<minX)minX=x; if(x>maxX)maxX=x;
+        if(y<minY)minY=y; if(y>maxY)maxY=y;
+      }
+    }
+  } else {
+    // 가장자리 픽셀들의 평균색 = 배경색
+    let rS=0,gS=0,bS=0,cnt=0;
+    const samp=(x,y)=>{ const i=(y*aw+x)*4; rS+=d[i]; gS+=d[i+1]; bS+=d[i+2]; cnt++; };
+    for(let x=0;x<aw;x++){ samp(x,0); samp(x,ah-1); }
+    for(let y=1;y<ah-1;y++){ samp(0,y); samp(aw-1,y); }
+    const bgR=rS/cnt, bgG=gS/cnt, bgB=bS/cnt;
+
+    for (let y=0;y<ah;y++) for (let x=0;x<aw;x++) {
+      const i=(y*aw+x)*4;
+      const diff=Math.abs(d[i]-bgR)+Math.abs(d[i+1]-bgG)+Math.abs(d[i+2]-bgB);
+      if (diff>tolerance) {
+        if(x<minX)minX=x; if(x>maxX)maxX=x;
+        if(y<minY)minY=y; if(y>maxY)maxY=y;
+      }
+    }
+  }
+
+  if (maxX<0||maxY<0) return null; // 감지 실패
+
+  const pad=Math.max(4, Math.round(Math.min(aw,ah)*0.005));
+  const sx=rw/aw, sy=rh/ah;
+  const rx=Math.max(0, Math.round((minX-pad)*sx));
+  const ry=Math.max(0, Math.round((minY-pad)*sy));
+  const rW=Math.min(rw-rx, Math.round((maxX-minX+1+pad*2)*sx));
+  const rH=Math.min(rh-ry, Math.round((maxY-minY+1+pad*2)*sy));
+  if (rW<MIN||rH<MIN) return null;
+  return {x:rx, y:ry, w:rW, h:rH};
+}
+
+// ── Coordinates ──
+function nat2can(nx,ny){return{x:imgX+nx*scale,y:imgY+ny*scale};}
+function can2nat(cx,cy){return{x:(cx-imgX)/scale,y:(cy-imgY)/scale};}
+function cropC(){const tl=nat2can(crop.x,crop.y);return{x:tl.x,y:tl.y,w:crop.w*scale,h:crop.h*scale};}
+
+// ── Handles ──
+function getHandles(){
+  const c=cropC(),mx=c.x+c.w/2,my=c.y+c.h/2,r=c.x+c.w,b=c.y+c.h;
+  return{nw:[c.x,c.y],n:[mx,c.y],ne:[r,c.y],e:[r,my],se:[r,b],s:[mx,b],sw:[c.x,b],w:[c.x,my]};
+}
+function hitHandle(mx,my){
+  for(const[k,[hx,hy]]of Object.entries(getHandles()))
+    if(Math.abs(mx-hx)<=HS+3&&Math.abs(my-hy)<=HS+3)return k;
+  return null;
+}
+function inBox(mx,my){const c=cropC();return mx>=c.x&&mx<=c.x+c.w&&my>=c.y&&my<=c.y+c.h;}
+
+const CURSORS={nw:'nw-resize',n:'n-resize',ne:'ne-resize',e:'e-resize',se:'se-resize',s:'s-resize',sw:'sw-resize',w:'w-resize'};
+function refreshCursor(mx,my){
+  const h=hitHandle(mx,my);
+  mainCanvas.style.cursor=h?CURSORS[h]:(inBox(mx,my)?'move':'crosshair');
+}
+
+// ── Mouse ──
+mainCanvas.addEventListener('mousedown',e=>{
+  if(!img)return;
+  const{mx,my}=pos(e), h=hitHandle(mx,my);
+  if(h){ dragAction=h; }
+  else if(inBox(mx,my)){ dragAction='move'; }
+  else {
+    dragAction='new';
+    const n=can2nat(mx,my);
+    dragCrop0={x:clamp(n.x,0,img.naturalWidth),y:clamp(n.y,0,img.naturalHeight),w:0,h:0};
+    crop={...dragCrop0};
+    dragging=true; dragMouse0={x:mx,y:my}; return;
+  }
+  dragging=true; dragMouse0={x:mx,y:my}; dragCrop0={...crop};
+});
+
+mainCanvas.addEventListener('mousemove',e=>{
+  if(!img)return;
+  const{mx,my}=pos(e);
+  if(!dragging){refreshCursor(mx,my);return;}
+  const dx=(mx-dragMouse0.x)/scale, dy=(my-dragMouse0.y)/scale;
+  if(dragAction==='move'){
+    crop.x=clamp(dragCrop0.x+dx,0,img.naturalWidth-dragCrop0.w);
+    crop.y=clamp(dragCrop0.y+dy,0,img.naturalHeight-dragCrop0.h);
+    crop.w=dragCrop0.w; crop.h=dragCrop0.h;
+  } else if(dragAction==='new'){
+    const n=can2nat(mx,my);
+    const nx=clamp(n.x,0,img.naturalWidth), ny=clamp(n.y,0,img.naturalHeight);
+    crop.x=Math.min(dragCrop0.x,nx); crop.y=Math.min(dragCrop0.y,ny);
+    crop.w=Math.abs(nx-dragCrop0.x); crop.h=Math.abs(ny-dragCrop0.y);
+    if(lockAspect&&crop.w>0){
+      crop.h=crop.w/aspectRatio;
+      if(ny<dragCrop0.y)crop.y=dragCrop0.y-crop.h;
+      crop.y=Math.max(0,crop.y);
+      if(crop.y+crop.h>img.naturalHeight){
+        crop.h=img.naturalHeight-crop.y; crop.w=crop.h*aspectRatio;
+        if(nx<dragCrop0.x){crop.x=dragCrop0.x-crop.w; crop.x=Math.max(0,crop.x);}
+      }
+    }
+  } else { doResize(dragAction,dx,dy); }
+  autosave(); syncInputs(); render(); updatePreview();
+});
+
+mainCanvas.addEventListener('mouseup',endDrag);
+mainCanvas.addEventListener('mouseleave',endDrag);
+function endDrag(){
+  if(!dragging)return; dragging=false;
+  if(crop.w<MIN||crop.h<MIN) crop={x:0,y:0,w:img.naturalWidth,h:img.naturalHeight};
+  autosave(); syncInputs(); renderList(); render(); updatePreview();
+}
+function pos(e){const r=mainCanvas.getBoundingClientRect();return{mx:e.clientX-r.left,my:e.clientY-r.top};}
+function autosave(){if(activeIdx>=0)items[activeIdx].crop={...crop};}
+
+// ── Resize ──
+function doResize(handle,dx,dy){
+  let{x,y,w,h}=dragCrop0; const right=x+w, bottom=y+h;
+  crop.x=x; crop.y=y; crop.w=w; crop.h=h;
+  if(handle.includes('n')){const ny=clamp(y+dy,0,bottom-MIN);crop.y=ny;crop.h=bottom-ny;}
+  if(handle.includes('s')){crop.h=clamp(h+dy,MIN,img.naturalHeight-y);}
+  if(handle.includes('w')){const nx=clamp(x+dx,0,right-MIN);crop.x=nx;crop.w=right-nx;}
+  if(handle.includes('e')){crop.w=clamp(w+dx,MIN,img.naturalWidth-x);}
+  if(lockAspect&&handle.length===2){
+    if(Math.abs(dx)>=Math.abs(dy)){
+      crop.h=clamp(crop.w/aspectRatio,MIN,img.naturalHeight);
+      if(handle.includes('n'))crop.y=bottom-crop.h;
+    }else{
+      crop.w=clamp(crop.h*aspectRatio,MIN,img.naturalWidth);
+      if(handle.includes('w'))crop.x=right-crop.w;
+    }
+  }
+}
+
+// ── Render ──
+function render(){
+  if(!img)return;
+  const cw=mainCanvas.width, ch=mainCanvas.height;
+  ctx.clearRect(0,0,cw,ch);
+  ctx.drawImage(img,imgX,imgY,imgW,imgH);
+  const c=cropC();
+  ctx.fillStyle='rgba(0,0,0,0.58)';
+  ctx.fillRect(0,0,cw,c.y);
+  ctx.fillRect(0,c.y+c.h,cw,ch-c.y-c.h);
+  ctx.fillRect(0,c.y,c.x,c.h);
+  ctx.fillRect(c.x+c.w,c.y,cw-c.x-c.w,c.h);
+  if(c.w<2||c.h<2)return;
+  ctx.strokeStyle='rgba(255,255,255,0.18)'; ctx.lineWidth=1;
+  for(let i=1;i<3;i++){
+    const gx=c.x+(c.w/3)*i, gy=c.y+(c.h/3)*i;
+    ctx.beginPath();ctx.moveTo(gx,c.y);ctx.lineTo(gx,c.y+c.h);ctx.stroke();
+    ctx.beginPath();ctx.moveTo(c.x,gy);ctx.lineTo(c.x+c.w,gy);ctx.stroke();
+  }
+  ctx.strokeStyle='#fff'; ctx.lineWidth=1.5;
+  ctx.strokeRect(c.x+.5,c.y+.5,c.w-1,c.h-1);
+  for(const[,[hx,hy]]of Object.entries(getHandles())){
+    ctx.fillStyle='#fff'; ctx.fillRect(hx-HS,hy-HS,HS*2,HS*2);
+    ctx.strokeStyle='#0e7fd4'; ctx.lineWidth=1.5;
+    ctx.strokeRect(hx-HS+.5,hy-HS+.5,HS*2-1,HS*2-1);
+  }
+  if(c.w>80&&c.h>28){
+    const label=`${Math.round(crop.w)} × ${Math.round(crop.h)}`;
+    ctx.font='11px "Segoe UI",sans-serif';
+    const tw=ctx.measureText(label).width;
+    ctx.fillStyle='rgba(0,0,0,0.5)'; ctx.fillRect(c.x+4,c.y+4,tw+8,18);
+    ctx.fillStyle='#fff'; ctx.fillText(label,c.x+8,c.y+16);
+  }
+}
+
+// ── Preview ──
+function updatePreview(){
+  if(!img||crop.w<1||crop.h<1)return;
+  const pw=previewCanvas.clientWidth||192;
+  const ph=Math.max(1,Math.round(pw*crop.h/crop.w));
+  previewCanvas.width=pw; previewCanvas.height=ph;
+  pCtx.drawImage(img,crop.x,crop.y,crop.w,crop.h,0,0,pw,ph);
+  previewInfo.textContent=`${Math.round(crop.w)} × ${Math.round(crop.h)} px`;
+}
+
+// ── Inputs ──
+function syncInputs(){
+  inX.value=Math.round(crop.x); inY.value=Math.round(crop.y);
+  inW.value=Math.round(crop.w); inH.value=Math.round(crop.h);
+}
+function applyInputs(){
+  if(!img)return;
+  const x=clamp(+inX.value||0,0,img.naturalWidth-1), y=clamp(+inY.value||0,0,img.naturalHeight-1);
+  const w=clamp(+inW.value||1,1,img.naturalWidth-x),  h=clamp(+inH.value||1,1,img.naturalHeight-y);
+  crop={x,y,w,h}; autosave(); render(); updatePreview(); renderList();
+}
+[inX,inY,inW,inH].forEach(el=>el.addEventListener('change',applyInputs));
+
+// ── Aspect lock ──
+chkLock.addEventListener('change',()=>{
+  lockAspect=chkLock.checked;
+  ratioRow.style.display=lockAspect?'flex':'none';
+  if(lockAspect&&crop.h>0){
+    aspectRatio=crop.w/crop.h;
+    const[rw,rh]=simp(Math.round(crop.w),Math.round(crop.h));
+    inRW.value=rw; inRH.value=rh;
+  }
+});
+applyRatioBtn.addEventListener('click',()=>{
+  aspectRatio=(+inRW.value||1)/(+inRH.value||1);
+  crop.h=clamp(crop.w/aspectRatio,MIN,img.naturalHeight-crop.y);
+  autosave(); syncInputs(); render(); updatePreview();
+});
+selectAllBtn.addEventListener('click',()=>{
+  crop={x:0,y:0,w:img.naturalWidth,h:img.naturalHeight};
+  autosave(); syncInputs(); render(); updatePreview(); renderList();
+});
+resetCropBtn.addEventListener('click',()=>{
+  crop={x:0,y:0,w:img.naturalWidth,h:img.naturalHeight};
+  autosave(); syncInputs(); render(); updatePreview(); renderList();
+});
+function simp(a,b){const g=gcd(a,b);return[a/g,b/g];} function gcd(a,b){return b?gcd(b,a%b):a;}
+
+// ── Crop modal ──
+cropApplyBtn.addEventListener('click',()=>{
+  if(!img||crop.w<1||crop.h<1)return;
+  const sw=Math.round(crop.w), sh=Math.round(crop.h);
+  resultCanvas.width=sw; resultCanvas.height=sh;
+  rCtx.drawImage(img,Math.round(crop.x),Math.round(crop.y),sw,sh,0,0,sw,sh);
+  resultSize.textContent=`${sw} × ${sh} px`;
+  resultModal.classList.add('show');
+});
+dlSingleBtn.addEventListener('click',()=>{
+  resultCanvas.toBlob(blob=>{
+    triggerDl(URL.createObjectURL(blob),(activeIdx>=0?items[activeIdx].name.replace(/\.[^.]+$/,''):'cropped')+'_cropped.png');
+  });
+});
+
+// ── Download all ──
+function updateDlBtn(){
+  const n=items.length; dlAllBtn.disabled=(n===0);
+  dlAllBtn.textContent=n>1?`전체 다운로드 (${n}장 ZIP)`:'다운로드';
+}
+
+dlAllBtn.addEventListener('click',downloadAll);
+async function downloadAll(){
+  if(!items.length)return; autosave();
+  if(items.length===1){
+    const blob=await cropBlob(items[0]);
+    triggerDl(URL.createObjectURL(blob),items[0].name.replace(/\.[^.]+$/,'')+'_cropped.png'); return;
+  }
+  const orig=dlAllBtn.textContent; dlAllBtn.disabled=true;
+  try{
+    const zip=new JSZip();
+    for(let i=0;i<items.length;i++){
+      dlAllBtn.textContent=`처리 중... (${i+1}/${items.length})`;
+      zip.file(items[i].name.replace(/\.[^.]+$/,'')+'_cropped.png',await cropBlob(items[i]));
+    }
+    dlAllBtn.textContent='ZIP 생성 중...';
+    triggerDl(URL.createObjectURL(await zip.generateAsync({type:'blob'})),'cropped_images.zip');
+  }finally{dlAllBtn.disabled=false;dlAllBtn.textContent=orig;}
+}
+
+function cropBlob(item){
+  return new Promise(resolve=>{
+    const c=item.crop, tc=document.createElement('canvas');
+    tc.width=Math.round(c.w); tc.height=Math.round(c.h);
+    tc.getContext('2d').drawImage(item.img,Math.round(c.x),Math.round(c.y),Math.round(c.w),Math.round(c.h),0,0,Math.round(c.w),Math.round(c.h));
+    tc.toBlob(resolve,'image/png');
+  });
+}
+function triggerDl(url,name){
+  const a=document.createElement('a'); a.href=url; a.download=name; a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),5000);
+}
+
+// ── Modal ──
+closeModalBtn.addEventListener('click',()=>resultModal.classList.remove('show'));
+resultModal.addEventListener('click',e=>{if(e.target===resultModal)resultModal.classList.remove('show');});
+
+// ── Keyboard ──
+document.addEventListener('keydown',e=>{
+  if(e.key==='Escape')resultModal.classList.remove('show');
+  if(e.key==='ArrowRight'||e.key==='ArrowDown'){if(activeIdx<items.length-1)switchToImage(activeIdx+1);}
+  if(e.key==='ArrowLeft' ||e.key==='ArrowUp')  {if(activeIdx>0)switchToImage(activeIdx-1);}
+});
+window.addEventListener('resize',()=>{if(img){fitCanvas();render();updatePreview();}});
+function clamp(v,lo,hi){return Math.max(lo,Math.min(hi,v));}
+</script>
+</body>
+</html>
